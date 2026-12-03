@@ -35,6 +35,8 @@ npm run sync
 - **定时或手动同步**：每天 **01:17 UTC（北京时间 09:17）**，或手动选择 `main` 运行时，先执行 `npm run sync` 和 `npm test`。数据变化时只提交 `data.json`；部署使用这次测试通过的 Pages 产物，不依赖机器人推送触发第二次构建。其他分支不会同步或部署。
 - **没有变化时**：通常不提交。仅当 `main` 最新提交的提交者时间距今**超过 30 天**，才更新 `.github/last-successful-sync.txt`，记录此次成功检查的 UTC 时间和已验证的 `data.json` 的 SHA-256。不创建空提交，也不把这个记录或原始快照发布到网站。
 
+- **IndexNow**：定时或手动同步发现数据变化，且 Pages 部署成功后，`notify-indexnow` 会把本次部署的 `sitemap.xml` 中的页面批量提交给 IndexNow。验证文件随网站发布到根目录，无需配置 GitHub Secret。数据未变或仅推送代码时不重复通知。HTTP 200 或 202 表示请求已收到，不代表已收录；若通知失败，可在该次 Actions 运行中重跑失败的任务，无需重新部署。
+
 ### 启用、补跑与排错
 
 1. 确认默认分支为 `main`，工作流已合入该分支；在 **Settings → Actions → General** 启用 Actions，在 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。

@@ -10,6 +10,9 @@ on:
 
 permissions: {}
 
+env:
+  INDEXNOW_KEY: db7ede0c23a6444c9fc69cb4edebfef9
+
 concurrency:
   # A dispatch on another ref must not displace a pending main run.
   group: github-pages-${{ github.ref }}
@@ -24,6 +27,7 @@ jobs:
     outputs:
       commit: ${{ steps.checkout.outputs.commit }}
       change: ${{ steps.plan.outputs.change }}
+      indexnow_payload: ${{ steps.indexnow.outputs.payload }}
     steps:
       - name: Check out latest main (a queued push may already be old)
         id: checkout
@@ -73,7 +77,29 @@ jobs:
       - name: Prepare public artifact
         run: |
           mkdir -p _site
-          cp -R index.html 404.html .nojekyll robots.txt sitemap.xml site.webmanifest assets page topics _site/
+          cp -R index.html 404.html .nojekyll robots.txt sitemap.xml site.webmanifest assets page topics "$INDEXNOW_KEY.txt" _site/
+
+      - name: Prepare IndexNow request from the tested sitemap
+        if: steps.plan.outputs.change == 'data'
+        id: indexnow
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          host = 'apizhongzhuan.github.io'
+          origin = f'https://{host}/'
+          key = os.environ['INDEXNOW_KEY']
+          site = Path('_site')
+          if (site / f'{key}.txt').read_text(encoding='utf-8').strip() != key:
+              raise ValueError('Invalid IndexNow key file')
+          urls = [loc.text for loc in ElementTree.parse(site / 'sitemap.xml').findall('{*}url/{*}loc')]
+          if not urls or not all(url and url.startswith(origin) for url in urls):
+              raise ValueError('Expected canonical site URLs in sitemap.xml')
+          print('payload=' + json.dumps(dict(host=host, key=key, keyLocation=f'{origin}{key}.txt', urlList=urls)))
+          PY
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
@@ -151,3 +177,21 @@ jobs:
       - name: Deploy tested Pages artifact
         id: deployment
         uses: actions/deploy-pages@v5
+
+  notify-indexnow:
+    needs: [build, deploy]
+    if: needs.build.outputs.change == 'data'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Submit published URLs to IndexNow
+        env:
+          PAYLOAD: ${{ needs.build.outputs.indexnow_payload }}
+        run: |
+          status=$(curl --silent --show-error --retry 2 --max-time 30 \
+            --output response.txt --write-out '%{http_code}' \
+            --header 'Content-Type: application/json; charset=utf-8' \
+            --data-binary "$PAYLOAD" https://api.indexnow.org/IndexNow)
+          case "$status" in
+            200|202) echo "IndexNow accepted the submission (HTTP $status)." ;;
+            *) echo "::error::IndexNow returned HTTP $status"; exit 1 ;;
+          esac
