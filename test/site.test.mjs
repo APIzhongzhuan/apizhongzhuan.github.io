@@ -97,6 +97,7 @@ test("all explicit pixel font sizes are at least 14px", async () => {
 test("every indexable page has unique SEO metadata and valid structured data", async () => {
   const titles = new Set();
   const canonicals = new Set();
+  const descriptions = new Set();
   const files = [path.join(root, "index.html")];
   for (let page = 2; page <= totalPages; page += 1) files.push(path.join(root, "page", String(page), "index.html"));
   for (const topic of topics) files.push(path.join(root, "topics", topic, "index.html"));
@@ -104,8 +105,19 @@ test("every indexable page has unique SEO metadata and valid structured data", a
     const html = await readFile(file, "utf8");
     const title = html.match(/<title>([^<]+)<\/title>/)?.[1];
     const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
-    const description = html.match(/<meta name="description" content="([^"]+)"/)?.[1];
-    assert.ok(title && canonical && description && description.length > 70);
+    const metas = [...html.matchAll(/<meta name="description" content="([^"]*)"/g)];
+    assert.equal(metas.length, 1, file);
+    const description = metas[0][1];
+    assert.ok(title && canonical && description.trim().length > 70, file);
+    assert.ok(!descriptions.has(description), `duplicate description: ${canonical}`);
+    descriptions.add(description);
+    if (canonical.includes("/topics/")) {
+      const intro = html.match(/<section class="topic-hero">[\s\S]*?<\/h1><p>([^<]+)<\/p>/)?.[1];
+      assert.ok(intro && description.includes(intro), `missing topic guidance: ${canonical}`);
+    } else if (canonical.includes("/page/")) {
+      const cards = [...html.matchAll(/id="rank-(\d+)"/g)];
+      assert.ok(description.includes(`第 ${cards[0][1]} 至 ${cards.at(-1)[1]} 名`), canonical);
+    }
     assert.ok(html.includes("max-image-preview:large"));
     assert.ok(html.includes('property="og:image"'));
     assert.ok(html.includes('name="twitter:card"'));

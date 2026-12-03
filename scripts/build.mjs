@@ -44,7 +44,7 @@ const FAQ = [
   ["低倍率等于官方价格打折吗？", "不一定。实际成本还取决于余额兑换比例、输入输出分别计费、缓存费用、分组倍率和套餐规则。比较价格时应以同一组请求的最终账单为准。"],
   ["使用中转站有哪些风险？", "常见风险包括上游变化、模型映射不透明、余额无法退回、日志留存、限流、账号池波动和服务停止。敏感数据与关键业务更适合官方 API 或可审计的合规服务。"],
   ["如何判断模型是否被替换？", "不要只依赖模型自报身份。应准备固定测试集，长期比较上下文、工具调用、结构化输出、视觉能力、响应特征与账单，并在异常时保留请求 ID 复测。"],
-  ["数据多久更新一次？", "榜单每天更新一次，页面会显示当前数据日期。在线率、延迟、价格和站点政策都可能变化，使用前请再次核对。"]
+  ["数据多久更新一次？", "站点每天检查一次上游数据，页面标注的是快照日期。如果上游没有新数据或同步失败，会保留上一次成功发布的榜单。在线率、延迟、价格和站点政策请在使用前再次核对。"]
 ];
 
 function escapeHtml(value) {
@@ -384,7 +384,9 @@ function renderRankingPage({ page, totalPages, pageSites, allSites, updatedDate 
   const last = pageSites.at(-1)?.rank || 0;
   const canonical = pageUrl(page);
   const title = page === 1 ? "AI API中转站评测排名与推荐（2026）" : `${SITE_NAME}第 ${page} 页 - 排名 ${first} 至 ${last}`;
-  const description = page === 1 ? `2026 AI API 中转站评测、排名与选择指南，收录 ${allSites.length} 家服务，比较 Claude、Codex、GPT、Gemini、DeepSeek 等模型覆盖、在线率、延迟、评分、退款和发票信息。` : `${SITE_NAME}第 ${page} 页，展示推荐序 ${first} 至 ${last} 的 API 中转站，逐项比较模型数量、在线率、平均延迟、用户评分、退款与发票政策，并提供充值前的选择提醒。`;
+  const description = page === 1
+    ? `比较 ${allSites.length} 家 AI API 中转站，按模型、退款或发票要求筛选候选服务。首页详评排名前 ${pageSites.length} 家：对照 GPT、Claude、Gemini 等模型的报价、在线率和平均延迟，了解价格倍率与实际账单的区别，再决定去哪家做小额测试。`
+    : `AI API 中转站排名第 ${first} 至 ${last} 名（第 ${page} 页），本页收录${pageSites.slice(0, 2).map(site => site.name).join("、")}等 ${pageSites.length} 家服务。可逐家查看模型覆盖、在线率和平均延迟，结合用户评分、退款条件与发票支持缩小候选范围。`;
   const graph = baseGraph({ canonical, title, description, updatedDate, sites: pageSites, page, breadcrumb: page === 1 ? [{ name: SITE_NAME, url: canonical }] : [{ name: SITE_NAME, url: `${ORIGIN}/` }, { name: `第 ${page} 页`, url: canonical }] });
   const pageOpening = page === 1 ? renderHero(siteStats(allSites), updatedDate) : `<nav class="breadcrumbs" aria-label="面包屑"><a href="/">${SITE_NAME}</a><span>/</span><span aria-current="page">第 ${page} 页</span></nav><section class="page-intro"><p>RANKING PAGE ${page}</p><h1>${SITE_NAME}第 ${page} 页</h1><span>推荐序 ${first}–${last}，数据日期 ${updatedDate}</span></section>`;
   const ranking = page === 1
@@ -397,7 +399,7 @@ function renderRankingPage({ page, totalPages, pageSites, allSites, updatedDate 
 function renderTopicPage({ topic, matches, updatedDate }) {
   const canonical = `${ORIGIN}/topics/${topic.slug}/`;
   const title = `${topic.label}推荐 - ${matches.length} 家相关 API 中转站`;
-  const description = `${topic.label}推荐与选择指南，比较 ${matches.length} 家相关 API 中转站的在线率、平均延迟、模型数量、用户评分、退款与发票政策，并说明协议核对、真实任务测试和小额充值方法。`;
+  const description = `${topic.label}怎么选？${topic.intro}本页收录 ${matches.length} 家相关服务，可对照在线率、平均延迟与退款条件，再用自己的任务验证。`;
   const graph = baseGraph({ canonical, title, description, updatedDate, sites: matches, breadcrumb: [{ name: SITE_NAME, url: `${ORIGIN}/` }, { name: topic.label, url: canonical }] });
   return `<!doctype html><html lang="zh-CN">${head({ title, description, canonical, graph })}<body>${header(topic.slug)}<main id="main-content"><div class="page-gutter"><nav class="breadcrumbs" aria-label="面包屑"><a href="/">${SITE_NAME}</a><span>/</span><span aria-current="page">${topic.label}</span></nav><section class="topic-hero"><p>MODEL API DIRECTORY</p><h1>${topic.label}推荐</h1><p>${escapeHtml(topic.intro)}</p><div><strong>${matches.length}</strong><span>家相关站点</span></div></section><section class="topic-advice"><h2>${topic.label}怎么选？</h2><p>先确认具体模型版本、接口协议和必需功能，再用同一组真实任务测试高峰期成功率、首字延迟、完整输出和账单。排名只用于建立候选集，充值前仍需独立核验。</p></section><section class="section ranking-section"><div class="ranking-head"><div><p>RELATED API STATIONS</p><h2>${topic.label}相关站点</h2><span>以下站点因名称、简介或模型标签与该专题匹配。</span></div></div><div class="station-grid">${matches.map(renderCard).join("")}</div></section>${renderFaq()}</div></main>${footer(updatedDate)}</body></html>`;
 }

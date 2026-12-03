@@ -8,21 +8,29 @@ on:
     - cron: "17 1 * * *"
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
-  group: github-pages
+  # A dispatch on another ref must not displace a pending main run.
+  group: github-pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.checkout.outputs.commit }}
+      change: ${{ steps.plan.outputs.change }}
     steps:
-      - name: Check out repository
+      - name: Check out latest main (a queued push may already be old)
+        id: checkout
         uses: actions/checkout@v7
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -32,19 +40,35 @@ jobs:
       - name: Install test dependencies
         run: npm ci
 
-      - name: Build static HTML
-        run: |
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            npm run sync
-          else
-            npm run build
-          fi
+      - name: Build from the committed snapshot
+        if: github.event_name == 'push'
+        run: npm run build
+
+      - name: Sync upstream and build
+        if: github.event_name != 'push'
+        run: npm run sync
 
       - name: Verify generated pages
         run: npm test
 
-      - name: Configure Pages
-        uses: actions/configure-pages@v6
+      - name: Decide whether the successful sync needs a commit
+        if: github.event_name != 'push'
+        id: plan
+        run: |
+          if ! git diff --quiet HEAD -- data.json; then
+            echo 'change=data' >> "$GITHUB_OUTPUT"
+          elif (( $(date +%s) - $(git log -1 --format=%ct) > 30 * 86400 )); then
+            echo 'change=check' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save tested snapshot for the write job
+        if: steps.plan.outputs.change == 'data'
+        uses: actions/upload-artifact@v4
+        with:
+          name: synced-snapshot
+          path: data.json
+          if-no-files-found: error
+          overwrite: true
 
       - name: Prepare public artifact
         run: |
@@ -56,13 +80,74 @@ jobs:
         with:
           path: _site
 
+  persist:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'push' && needs.build.outputs.change != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.save.outputs.commit }}
+    steps:
+      - name: Check out the exact tested base
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.commit }}
+
+      - name: Restore tested snapshot
+        if: needs.build.outputs.change == 'data'
+        uses: actions/download-artifact@v4
+        with:
+          name: synced-snapshot
+          path: ${{ runner.temp }}/synced-snapshot
+
+      - name: Commit only the snapshot or inactivity record
+        id: save
+        env:
+          CHANGE: ${{ needs.build.outputs.change }}
+        run: |
+          if [[ "$CHANGE" == data ]]; then
+            cp "$RUNNER_TEMP/synced-snapshot/data.json" data.json
+            path=data.json
+            message='chore: sync data snapshot'
+          else
+            path=.github/last-successful-sync.txt
+            { date -u '+checked_at=%Y-%m-%dT%H:%M:%SZ'; shasum -a 256 data.json; } > "$path"
+            message='chore: record successful unchanged data check'
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "$path"
+          git commit -m "$message"
+          # Never force, rebase or retry a stale snapshot over newer main work.
+          git push origin HEAD:refs/heads/main
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   deploy:
+    needs: [build, persist]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (needs.persist.result == 'success' || (needs.persist.result == 'skipped' && needs.build.outputs.change == ''))
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: build
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     steps:
-      - name: Deploy to GitHub Pages
+      - name: Refuse a superseded artifact, including on a deploy retry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.persist.outputs.commit || needs.build.outputs.commit }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$current" != "$EXPECTED" ]]; then
+            echo "::error::main moved from $EXPECTED to $current; run the workflow again on main."
+            exit 1
+          fi
+
+      - name: Deploy tested Pages artifact
         id: deployment
         uses: actions/deploy-pages@v5

@@ -29,6 +29,15 @@ npm test
 npm run sync
 ```
 
-GitHub 仓库需要在 Settings → Pages 中将 Source 设置为 GitHub Actions。
+## 自动同步与 Pages 部署
 
-部署工作流只会发布 HTML、CSS、图片、分页、专题页、站点地图等公开文件，不会把构建脚本、测试或原始数据快照放入 Pages 产物。
+- **推送到 `main`**：从任务开始时最新的 `main` 检出已提交的 `data.json`，不请求上游、不写回仓库。构建和测试通过后部署，避免排队的旧推送把网站回滚。
+- **定时或手动同步**：每天 **01:17 UTC（北京时间 09:17）**，或手动选择 `main` 运行时，先执行 `npm run sync` 和 `npm test`。数据变化时只提交 `data.json`；部署使用这次测试通过的 Pages 产物，不依赖机器人推送触发第二次构建。其他分支不会同步或部署。
+- **没有变化时**：通常不提交。仅当 `main` 最新提交的提交者时间距今**超过 30 天**，才更新 `.github/last-successful-sync.txt`，记录此次成功检查的 UTC 时间和已验证的 `data.json` 的 SHA-256。不创建空提交，也不把这个记录或原始快照发布到网站。
+
+### 启用、补跑与排错
+
+1. 确认默认分支为 `main`，工作流已合入该分支；在 **Settings → Actions → General** 启用 Actions，在 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。
+2. 在 **Actions → Build and deploy GitHub Pages** 查看运行记录。公开仓库连续 60 天无仓库活动时，GitHub 可能停用定时工作流；30 天检查记录用于避免长期没有提交，但不能自行恢复已停用的工作流。如果页面显示 **Enable workflow**，先启用，再点 **Run workflow**，选择 **main** 补跑。定时触发并非准点保证：高负载时可能延迟或漏跑，排队等待的运行也可能被更新的运行替换。
+3. 构建只需读权限；仅需要提交时，写回任务才申请 `contents: write`。仓库/组织的 Actions 策略以及 `main` 的分支保护或规则集必须允许 `GITHUB_TOKEN` 直接推送。若规则要求 PR、签名或限制推送者，不要强推或绕过规则；请由维护者按仓库策略处理变更，再从最新 `main` 补跑。部署任务单独申请 Pages 写入和 OIDC 权限，并受 `github-pages` 环境规则限制。
+4. 上游不可用或构建、测试失败时，不写回也不部署；需要写回但推送失败（包括 `main` 已前进）时也不部署。部署前会再核对 `main`，不会用已知过期的产物覆盖线上版本。修复原因后请**新开一次** `main` 手动运行，以重新同步和验证；如果只是 Pages 部署失败，已成功写回的提交不会撤销，原线上版本保持不变，直到部署成功。
