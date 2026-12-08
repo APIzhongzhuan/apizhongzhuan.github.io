@@ -21,11 +21,11 @@ function jsonLd(html) {
   return JSON.parse(match[1]);
 }
 
-test("homepage title and primary heading target AI transit ranking intent", async () => {
+test("homepage title and primary heading target AI transit review intent", async () => {
   const html = await htmlFor(1);
-  assert.ok(html.includes("<title>AI API中转站评测排名与推荐（2026）</title>"));
+  assert.match(html, /<title>AI 中转站评测与横评｜\d+ 家在线率、延迟与模型覆盖对比（\d{4}\.\d{2}）<\/title>/);
   assert.equal((html.match(/<h1(?:\s|>)/g) || []).length, 1);
-  assert.ok(html.includes("<h1>AI中转站评测</h1>"));
+  assert.ok(html.includes("<h1>AI 中转站评测</h1>"));
 });
 
 test("static ranking displays no more than 360 unique sites", async () => {

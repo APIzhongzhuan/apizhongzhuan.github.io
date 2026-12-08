@@ -128,7 +128,7 @@ if (promo) {
 }
 
 const compare = document.querySelector(".price-compare");
-if (compare) {
+if (compare && compare.querySelector(".compare-controls")) {
   compare.querySelector(".compare-controls").hidden = false;
   const body = compare.querySelector("tbody");
   const rows = [...body.rows];
@@ -146,6 +146,7 @@ if (compare) {
 // The existing price examples remain explicitly simulated; controls use only their displayed rows.
 document.querySelectorAll(".pricing").forEach(pricing => {
   const tabs = pricing.querySelector(".price-tabs");
+  if (!tabs) return;
   const rows = [...pricing.querySelectorAll("tbody tr")];
   tabs.innerHTML = '<strong>按量</strong><button type="button" data-family="all" aria-pressed="true">全部</button><button type="button" data-family="claude" aria-pressed="false">Claude</button><button type="button" data-family="gpt" aria-pressed="false">GPT</button><button type="button" data-family="gemini" aria-pressed="false">Gemini</button><i></i><button type="button" data-price-view="chart" aria-pressed="false">图表</button><button type="button" data-price-view="table" aria-pressed="true">表格</button>';
   const chart = document.createElement("div");

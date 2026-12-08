@@ -99,22 +99,16 @@ test("failed fetch preserves static content and retry applies selected filters",
   assert.match(app.document.querySelector(".directory-status").textContent, /找到/);
 });
 
-test("price model filters, chart toggle and comparison sorting respond to input", async t => {
+test("pricing section explains the formula instead of publishing unverified per-site prices", async t => {
   const app = await setup(t);
-  const pricing = app.document.querySelector(".pricing");
-  pricing.querySelector('[data-family="gpt"]').click();
-  assert.equal(pricing.querySelectorAll("tbody tr:not([hidden])").length, 1);
-  pricing.querySelector('[data-price-view="chart"]').click();
-  assert.equal(pricing.querySelector(".price-chart").hidden, false);
-  assert.match(pricing.querySelector(".price-chart").textContent, /gpt-codex/);
-  pricing.querySelector('[data-price-view="table"]').click();
-  assert.equal(pricing.querySelector(".table-scroll").hidden, false);
-  app.change('[name="compare-model"]', "claude-sonnet");
-  app.change('[name="compare-sort"]', "output");
-  const rows = [...app.document.querySelectorAll(".price-compare tbody tr:not([hidden])")];
-  assert.equal(rows.length, 10);
-  const prices = rows.map(row => Number(row.dataset.output));
-  assert.deepEqual(prices, [...prices].sort((a, b) => a - b));
+  const guide = app.document.querySelector(".price-compare");
+  assert.ok(guide, "pricing guide section should exist");
+  assert.match(guide.textContent, /平台币换算系数/);
+  assert.match(guide.textContent, /官方标价折算用量/);
+  // Per-station price tables with invented multipliers must not come back.
+  assert.equal(app.document.querySelectorAll(".price-tabs").length, 0);
+  assert.equal(app.document.querySelectorAll("[data-input][data-output]").length, 0);
+  assert.doesNotMatch(guide.textContent, /\d\.\d{2}x/);
 });
 
 test("promotion dismissal persists and still works with storage unavailable", async t => {
