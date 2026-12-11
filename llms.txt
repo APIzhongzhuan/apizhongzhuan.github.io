@@ -1,0 +1,19 @@
+# AI 中转站评测（apizhongzhuan.github.io）
+
+> 按在线率、平均延迟、模型覆盖、用户评分与退款发票政策横向整理 360 家 AI API 中转站（数据日期：2026-12-11）。
+
+## 核心页面
+- [首页：Top 10 深度字段评测与倍率换算说明](https://apizhongzhuan.github.io/)
+- [完整榜单分页：第 2 页至第 10 页](https://apizhongzhuan.github.io/page/2/)
+
+## 按模型专题
+- [GPT API 中转站评测](https://apizhongzhuan.github.io/topics/gpt/): 适合 OpenAI 兼容接口、Responses API、工具调用与多模态任务。选择时应核对具体模型版本、上下文长度、缓存计费和接口兼容性。
+- [Claude API 中转站评测](https://apizhongzhuan.github.io/topics/claude/): 适合长文本、代码与 Agent 任务。重点测试 Anthropic 原生协议、Prompt Caching、工具调用、长输出稳定性和模型映射。
+- [Codex API 中转站评测](https://apizhongzhuan.github.io/topics/codex/): 面向编程 Agent 与仓库级任务。普通对话可用不代表长任务稳定，建议测试工具调用、并发、缓存和错误恢复。
+- [Gemini API 中转站评测](https://apizhongzhuan.github.io/topics/gemini/): 适合多模态、长上下文和文档处理。需要区分 Gemini 原生接口与 OpenAI 兼容接口，并核对安全过滤和文件能力。
+- [DeepSeek API 中转站评测](https://apizhongzhuan.github.io/topics/deepseek/): 适合推理、中文与代码任务。应关注高峰期稳定性、思考模型输出、上下文限制以及输入输出的实际计费规则。
+- [Qwen API 中转站评测](https://apizhongzhuan.github.io/topics/qwen/): 覆盖通义千问文本、代码与多模态模型。选择时应区分不同尺寸、用途、协议和上下文限制。
+- [Kimi API 中转站评测](https://apizhongzhuan.github.io/topics/kimi/): 适合中文长文本和文件场景。需要确认 Kimi 与 Moonshot 模型映射、文件能力、工具调用和超长上下文计费。
+- [可开发票 API 中转站评测](https://apizhongzhuan.github.io/topics/invoice/): 面向企业采购与团队报销场景，筛选公开资料明确标注支持开具发票的 AI API 中转站。正式采购前仍需核对普票/专票类型、税点与起开金额。
+- [支持退款 API 中转站评测](https://apizhongzhuan.github.io/topics/refund/): 筛选公开资料标注支持退款的 AI API 中转站，降低首次试错与余额沉淀风险。充值前建议确认退款条件、手续费与到账时效。
+- [高可用稳定 API 中转站评测](https://apizhongzhuan.github.io/topics/high-uptime/): 按公开快照筛选在线率 99% 及以上的 AI API 中转站，集中对比平均延迟、模型覆盖与售后条款，适合编程 Agent、长会话与高频业务调用。

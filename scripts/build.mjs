@@ -24,10 +24,11 @@ const BAIDU_TONGJI_SCRIPT = [
 const MAX_SITES = 360;
 const PAGE_SIZE = 40;
 const HOME_SIZE = 10;
+const TOPIC_STATIC_LIMIT = 50;
 const SHOULD_SYNC = process.argv.includes("--sync");
 const formatter = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
 
-const TOPICS = [
+const MODEL_TOPICS = [
   { slug: "gpt", label: "GPT API 中转站", terms: ["gpt", "openai", "chatgpt"], intro: "适合 OpenAI 兼容接口、Responses API、工具调用与多模态任务。选择时应核对具体模型版本、上下文长度、缓存计费和接口兼容性。" },
   { slug: "claude", label: "Claude API 中转站", terms: ["claude", "anthropic"], intro: "适合长文本、代码与 Agent 任务。重点测试 Anthropic 原生协议、Prompt Caching、工具调用、长输出稳定性和模型映射。" },
   { slug: "codex", label: "Codex API 中转站", terms: ["codex"], intro: "面向编程 Agent 与仓库级任务。普通对话可用不代表长任务稳定，建议测试工具调用、并发、缓存和错误恢复。" },
@@ -36,6 +37,14 @@ const TOPICS = [
   { slug: "qwen", label: "Qwen API 中转站", terms: ["qwen", "通义", "千问", "阿里云"], intro: "覆盖通义千问文本、代码与多模态模型。选择时应区分不同尺寸、用途、协议和上下文限制。" },
   { slug: "kimi", label: "Kimi API 中转站", terms: ["kimi", "moonshot", "月之暗面"], intro: "适合中文长文本和文件场景。需要确认 Kimi 与 Moonshot 模型映射、文件能力、工具调用和超长上下文计费。" }
 ];
+
+const SCENE_TOPICS = [
+  { slug: "invoice", label: "可开发票 API 中转站", match: (site) => site.supportsInvoice === true, intro: "面向企业采购与团队报销场景，筛选公开资料明确标注支持开具发票的 AI API 中转站。正式采购前仍需核对普票/专票类型、税点与起开金额。" },
+  { slug: "refund", label: "支持退款 API 中转站", match: (site) => site.supportsRefund === true, intro: "筛选公开资料标注支持退款的 AI API 中转站，降低首次试错与余额沉淀风险。充值前建议确认退款条件、手续费与到账时效。" },
+  { slug: "high-uptime", label: "高可用稳定 API 中转站", match: (site) => Number.isFinite(site.uptime) && site.uptime >= 99, intro: "按公开快照筛选在线率 99% 及以上的 AI API 中转站，集中对比平均延迟、模型覆盖与售后条款，适合编程 Agent、长会话与高频业务调用。" }
+];
+
+const TOPICS = [...MODEL_TOPICS, ...SCENE_TOPICS];
 
 const FAQ = [
   ["API 中转站是什么？", "API 中转站位于用户应用和模型厂商 API 之间，通常提供统一鉴权、人民币充值、多模型路由、余额结算和兼容接口。它降低了接入门槛，但也增加了一层第三方服务与数据处理链路。"],
@@ -131,25 +140,8 @@ function hash(text) {
   return value >>> 0;
 }
 
-function rotateWithinTiers(sites, seed) {
-  const result = [];
-  for (let start = 0; start < sites.length; start += 10) {
-    const group = sites.slice(start, start + 10);
-    let state = hash(`${seed}:${start}:ranking`);
-    for (let index = group.length - 1; index > 0; index -= 1) {
-      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-      const target = state % (index + 1);
-      [group[index], group[target]] = [group[target], group[index]];
-    }
-    if (group.length > 1 && group.every((site, index) => site.sourceRank === start + index + 1)) {
-      [group[0], group[1]] = [group[1], group[0]];
-    }
-    result.push(...group);
-  }
-  return result.map((site, index) => ({ ...site, rank: index + 1 }));
-}
-
 function topicMatches(site, topic) {
+  if (typeof topic.match === "function") return topic.match(site);
   const text = [site.name, site.description, ...site.models].join(" ").toLowerCase();
   return topic.terms.some((term) => text.includes(term.toLowerCase()));
 }
@@ -217,6 +209,7 @@ function jsonLd(value) { return JSON.stringify(value).replaceAll("</", "<\\/"); 
 function head({ title, description, canonical, type = "website", prev = "", next = "", graph = [] }) {
   return `<head>
   <meta charset="utf-8">
+  <meta http-equiv="content-language" content="zh-CN">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}">
@@ -260,23 +253,23 @@ function header(active = "ranking") {
 }
 
 function transitNav() {
-  return `<nav class="transit-nav" aria-label="中转评测导航"><div class="page-gutter"><a href="/#ranking">站点排名</a><a href="/#price-compare">模型比价</a><a href="/?sort=uptime&view=table#directory-controls">可用性数据</a><a href="/#methodology">评测说明</a><a href="?view=table#directory-controls">简约表格</a><a href="/#directory-controls">帮我选站</a><a href="/#faq">入门指南</a></div></nav>`;
+  return `<nav class="transit-nav" aria-label="中转评测导航"><div class="page-gutter"><a href="/#ranking">站点排名</a><a href="/topics/high-uptime/">99%+ 高可用</a><a href="/topics/invoice/">可开发票</a><a href="/topics/refund/">支持退款</a><a href="/#price-compare">倍率换算</a><a href="?view=table#directory-controls">简约表格</a><a href="/#faq">常见问题</a></div></nav>`;
 }
 
 function footer(updatedDate) {
-  return `<footer class="site-footer"><div class="page-gutter footer-grid"><div><a class="brand footer-brand" href="/"><span class="brand-mark">${icon("bolt")}</span><span><strong>API <em>中转</em></strong><small>开发者实用导航</small></span></a><p>整理 API 中转站公开资料、可用性指标与选择方法。价格和服务政策请以站点实时信息为准。</p></div><nav aria-label="页脚导航"><strong>模型专题</strong>${TOPICS.map((topic) => `<a href="/topics/${topic.slug}/">${topic.label}</a>`).join("")}</nav><nav aria-label="站点信息"><strong>站点信息</strong><a href="/#faq">常见问题</a><a href="/sitemap.xml">站点地图</a><span>数据日期 ${updatedDate}</span></nav></div><div class="page-gutter footer-bottom"><span>© ${new Date().getUTCFullYear()} ${SITE_NAME}</span><span>数据每日整理 · 充值前请独立核验</span></div></footer>`;
+  return `<footer class="site-footer"><div class="page-gutter footer-grid"><div><a class="brand footer-brand" href="/"><span class="brand-mark">${icon("bolt")}</span><span><strong>API <em>中转</em></strong><small>开发者实用导航</small></span></a><p>整理 API 中转站公开资料、可用性指标与选择方法。价格和服务政策请以站点实时信息为准。</p></div><nav aria-label="页脚导航"><strong>模型与场景专题</strong>${TOPICS.map((topic) => `<a href="/topics/${topic.slug}/">${topic.label}</a>`).join("")}</nav><nav aria-label="站点信息"><strong>站点信息</strong><a href="/#faq">常见问题</a><a href="/sitemap.xml">站点地图</a><span>数据日期 ${updatedDate}</span></nav></div><div class="page-gutter footer-bottom"><span>© ${new Date().getUTCFullYear()} ${SITE_NAME}</span><span>数据每日整理 · 充值前请独立核验</span></div></footer>`;
 }
 
 function renderCard(site) {
   const modelTags = site.models.slice(0, 5).map((model) => `<span>${escapeHtml(model)}</span>`).join("") || "<span>模型待补充</span>";
   const rating = site.userRating !== null && site.ratingCount > 0 ? `${formatter.format(site.userRating)} / 5` : "暂无评分";
-  const simulatedScore = Math.min(9.8, 7.2 + ((hash(site.name) % 24) / 10));
+  const modelCountText = site.modelCount ? `${site.modelCount} 个` : "待补充";
   const verdicts = ["综合表现均衡", "开发工具适配较多", "适合小额试用", "模型覆盖较广", "接口资料较完整"];
   return `<article class="station-card${site.rank <= 3 ? ` podium-card podium-${site.rank}` : ""}" id="rank-${site.rank}" data-source-rank="${site.sourceRank}">
   <div class="card-top"><span class="rank-number">${site.rank <= 3 ? `<small>TOP</small>${String(site.rank).padStart(2, "0")}` : String(site.rank).padStart(2, "0")}</span><div class="station-title"><p>${site.rank <= 10 ? verdicts[(site.rank - 1) % verdicts.length] : `榜单序号 ${site.rank}`}</p><h2 title="${escapeHtml(site.name)}">${escapeHtml(site.name)}</h2></div><span class="status-dot"><i></i>${site.uptime !== null && site.uptime >= 99 ? "高可用" : "已收录"}</span></div>
   <p class="station-description">${escapeHtml(rewrittenDescription(site))}</p>
   <div class="model-tags" aria-label="模型标签">${modelTags}</div>
-  <dl class="metric-grid"><div><dt>综合分</dt><dd>${simulatedScore.toFixed(1)}</dd></div><div><dt>在线率</dt><dd>${formatUptime(site.uptime)}</dd></div><div><dt>平均延迟</dt><dd>${formatLatency(site.latencyMs)}</dd></div><div><dt>用户评分</dt><dd>${rating}</dd></div></dl>
+  <dl class="metric-grid"><div><dt>模型数量</dt><dd>${modelCountText}</dd></div><div><dt>在线率</dt><dd>${formatUptime(site.uptime)}</dd></div><div><dt>平均延迟</dt><dd>${formatLatency(site.latencyMs)}</dd></div><div><dt>用户评分</dt><dd>${rating}</dd></div></dl>
   <div class="policy-row"><span>退款：${yesNo(site.supportsRefund)}</span><span>发票：${yesNo(site.supportsInvoice)}</span>${site.establishedDate ? `<span>成立：${site.establishedDate}</span>` : ""}</div>
   <a class="card-link" href="${escapeHtml(site.url)}" target="_blank" rel="nofollow noopener" referrerpolicy="origin">访问官网 ${icon("external")}</a>
 </article>`;
@@ -287,6 +280,17 @@ function renderReviewCard(site, updatedDate) {
   const facts = siteFacts(site, updatedDate);
   const metric = (value, suffix) => (value === null || value === undefined ? "待补充" : `${value}${suffix}`);
   const payments = site.paymentMethods.length ? site.paymentMethods.join(" · ") : "未记录";
+  return `<article class="review-card" id="rank-${site.rank}" data-source-rank="${site.sourceRank}">
+  <header class="review-title"><div class="station-avatar">${escapeHtml(site.name.slice(0, 1).toUpperCase())}</div><div><h2>${escapeHtml(site.name)}</h2><span class="doc-badge">收录第 ${site.rank} 位</span></div><a href="${escapeHtml(site.url)}" target="_blank" rel="nofollow noopener" referrerpolicy="origin">访问官网 ${icon("external")}</a></header>
+  <div class="editor-note"><strong>本站观察</strong><p>${escapeHtml(rewrittenDescription(site))}</p></div>
+  <div class="score-strip"><div class="total-score"><strong>${facts.hasUptime ? site.uptime.toFixed(2) : "--"}</strong><span>%</span><small>在线率</small></div><dl><div><dt>平均延迟</dt><dd>${formatLatency(site.latencyMs)}</dd></div><div><dt>模型数量</dt><dd>${site.modelCount ? `${site.modelCount} 个` : "未记录"}</dd></div><div><dt>收录时长</dt><dd>${facts.ageDays === null ? "未记录" : `${facts.ageDays} 天`}</dd></div></dl><a href="${escapeHtml(site.url)}" target="_blank" rel="nofollow noopener" referrerpolicy="origin"><span>官网</span><strong>查看站点</strong>${icon("external")}</a></div>
+  <div class="info-columns"><section><h3>${icon("chart")} 服务政策</h3><dl><div><dt>退款</dt><dd>${site.supportsRefund === true ? "标注支持" : site.supportsRefund === false ? "标注不支持" : "资料未记录"}</dd></div><div><dt>发票</dt><dd>${site.supportsInvoice === true ? "标注支持" : site.supportsInvoice === false ? "标注不支持" : "资料未记录"}</dd></div><div><dt>收录日期</dt><dd>${validDate(site.establishedDate) ? site.establishedDate : "未记录"}</dd></div></dl></section><section><h3>${icon("server")} 支付方式</h3><dl><div><dt>支付</dt><dd>${escapeHtml(payments)}</dd></div><div><dt>用户评分</dt><dd>${site.userRating === null ? "暂无评分" : `${formatter.format(site.userRating)} / 5（${site.ratingCount} 条）`}</dd></div><div><dt>数据来源</dt><dd>公开收录字段快照</dd></div></dl></section><section><h3>${icon("shield")} 核对建议</h3><dl><div><dt>余额</dt><dd>先小额，不预存大额</dd></div><div><dt>备用</dt><dd>至少保留一条替补线路</dd></div><div><dt>敏感数据</dt><dd>优先官方 API</dd></div></dl></section></div>
+  <div class="pros-cons"><section class="pros"><h3>${icon("check")} 可以从这里开始</h3><ul>${facts.fits.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section><section class="cons"><h3>! 需要先确认</h3><ul>${facts.cautions.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section></div>
+  <section class="model-monitor"><div class="subsection-head"><div><h3>已记录的模型厂商</h3><span>来自公开收录字段，未逐项验证可用性</span></div><div class="model-pills">${facts.modelNames.map((name) => `<span>${escapeHtml(name)}</span>`).join("") || "<span>未记录</span>"}</div></div><div class="monitor-grid"><div><span>模型数量</span><strong>${site.modelCount || "--"}</strong><small>收录值</small></div><div><span>在线率</span><strong>${metric(facts.hasUptime ? site.uptime.toFixed(2) : null, "%")}</strong><small>快照</small></div><div><span>平均延迟</span><strong>${facts.hasLatency ? formatLatency(site.latencyMs) : "待补充"}</strong><small>快照</small></div></div></section>
+  </article>`;
+}
+
+function renderSharedChecklist() {
   const checkList = [
     "确认站点文档里的 Base URL、模型名和鉴权方式，先用最小请求验证连通",
     "用平时真实的代码、长文档或工具调用任务连续测试，记录成功率和首字等待",
@@ -300,16 +304,7 @@ function renderReviewCard(site, updatedDate) {
     ["模型映射", "宣传的型号与账单里记录的型号是否一致"],
     ["失败请求", "超时、断流、限流时是否扣费，能否凭请求 ID 核对"]
   ];
-  return `<article class="review-card" id="rank-${site.rank}" data-source-rank="${site.sourceRank}">
-  <header class="review-title"><div class="station-avatar">${escapeHtml(site.name.slice(0, 1).toUpperCase())}</div><div><h2>${escapeHtml(site.name)}</h2><span class="doc-badge">收录第 ${site.rank} 位</span></div><a href="${escapeHtml(site.url)}" target="_blank" rel="nofollow noopener" referrerpolicy="origin">访问官网 ${icon("external")}</a></header>
-  <div class="editor-note"><strong>本站观察</strong><p>${escapeHtml(rewrittenDescription(site))}</p><p>以下是公开字段的事实整理，不是打分，也不是对站点质量的背书。</p></div>
-  <div class="score-strip"><div class="total-score"><strong>${facts.hasUptime ? site.uptime.toFixed(2) : "--"}</strong><span>%</span><small>在线率</small></div><dl><div><dt>平均延迟</dt><dd>${formatLatency(site.latencyMs)}</dd></div><div><dt>模型数量</dt><dd>${site.modelCount ? `${site.modelCount} 个` : "未记录"}</dd></div><div><dt>收录时长</dt><dd>${facts.ageDays === null ? "未记录" : `${facts.ageDays} 天`}</dd></div></dl><a href="${escapeHtml(site.url)}" target="_blank" rel="nofollow noopener" referrerpolicy="origin"><span>官网</span><strong>查看站点</strong>${icon("external")}</a></div>
-  <div class="info-columns"><section><h3>${icon("chart")} 服务政策</h3><dl><div><dt>退款</dt><dd>${site.supportsRefund === true ? "标注支持" : site.supportsRefund === false ? "标注不支持" : "资料未记录"}</dd></div><div><dt>发票</dt><dd>${site.supportsInvoice === true ? "标注支持" : site.supportsInvoice === false ? "标注不支持" : "资料未记录"}</dd></div><div><dt>收录日期</dt><dd>${validDate(site.establishedDate) ? site.establishedDate : "未记录"}</dd></div></dl></section><section><h3>${icon("server")} 支付方式</h3><dl><div><dt>支付</dt><dd>${escapeHtml(payments)}</dd></div><div><dt>用户评分</dt><dd>${site.userRating === null ? "暂无评分" : `${formatter.format(site.userRating)} / 5（${site.ratingCount} 条）`}</dd></div><div><dt>数据来源</dt><dd>公开收录字段快照</dd></div></dl></section><section><h3>${icon("shield")} 核对建议</h3><dl><div><dt>余额</dt><dd>先小额，不预存大额</dd></div><div><dt>备用</dt><dd>至少保留一条替补线路</dd></div><div><dt>敏感数据</dt><dd>优先官方 API</dd></div></dl></section></div>
-  <div class="pros-cons"><section class="pros"><h3>${icon("check")} 可以从这里开始</h3><ul>${facts.fits.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section><section class="cons"><h3>! 需要先确认</h3><ul>${facts.cautions.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section></div>
-  <section class="model-monitor"><div class="subsection-head"><div><h3>已记录的模型厂商</h3><span>来自公开收录字段，未逐项验证可用性</span></div><div class="model-pills">${facts.modelNames.map((name) => `<span>${escapeHtml(name)}</span>`).join("") || "<span>未记录</span>"}</div></div><div class="monitor-grid"><div><span>模型数量</span><strong>${site.modelCount || "--"}</strong><small>收录值</small></div><div><span>在线率</span><strong>${metric(facts.hasUptime ? site.uptime.toFixed(2) : null, "%")}</strong><small>快照</small></div><div><span>平均延迟</span><strong>${facts.hasLatency ? formatLatency(site.latencyMs) : "待补充"}</strong><small>快照</small></div></div></section>
-  <section class="experience"><h3>接入前检查清单</h3><div class="timeline">${checkList.map((item, index) => `<div><time>${String(index + 1).padStart(2, "0")}</time><p>${escapeHtml(item)}</p></div>`).join("")}</div></section>
-  <section class="pricing"><h3>计费需要核对的四项</h3><div class="table-scroll"><table><thead><tr><th>项目</th><th>核对什么</th></tr></thead><tbody>${priceCheck.map(([label, detail]) => `<tr><td><strong>${escapeHtml(label)}</strong></td><td>${escapeHtml(detail)}</td></tr>`).join("")}</tbody></table></div><p class="cost-note">本站不采集站点实时报价。倍率、套餐和赠送规则会随运营调整，一律以站点账单页为准。</p></section>
-  </article>`;
+  return `<section class="methodology" id="precheck"><h2>通用接入与账单核对清单</h2><section class="experience"><h3>接入前五步检查</h3><div class="timeline">${checkList.map((item, index) => `<div><time>${String(index + 1).padStart(2, "0")}</time><p>${escapeHtml(item)}</p></div>`).join("")}</div></section><section class="pricing"><h3>计费需要核对的四项</h3><div class="table-scroll"><table><thead><tr><th>项目</th><th>核对什么</th></tr></thead><tbody>${priceCheck.map(([label, detail]) => `<tr><td><strong>${escapeHtml(label)}</strong></td><td>${escapeHtml(detail)}</td></tr>`).join("")}</tbody></table></div><p class="cost-note">本站不采集站点实时报价。倍率、套餐和赠送规则会随运营调整，一律以站点账单页为准。</p></section></section>`;
 }
 
 function renderRankingSidebar(sites) {
@@ -325,7 +320,7 @@ function renderPricingGuide() {
 }
 
 function renderControls(topic = "") {
-  return `<section class="directory-controls" id="directory-controls" data-topic="${topic}" hidden aria-label="站点搜索与筛选"><label class="search-field">搜索站点<input type="search" name="q" placeholder="站点名称、域名或模型" autocomplete="off"></label><label>排序<select name="sort"><option value="rank">综合（收录顺序）</option><option value="uptime">稳定性：在线率优先</option><option value="latency">速度：延迟从低到高</option><option value="models">模型数量：从多到少</option></select></label><label>显示方式<select name="view"><option value="cards">卡片</option><option value="table">简约表格</option></select></label><div class="policy-filters"><label><input type="checkbox" name="refund"> 支持退款</label><label><input type="checkbox" name="invoice"> 支持发票</label></div><fieldset><legend>模型（多选满足任意一项）</legend>${TOPICS.map(t => `<label><input type="checkbox" name="model" value="${t.slug}"> ${t.slug === "gpt" ? "GPT" : t.slug === "qwen" ? "Qwen" : t.slug[0].toUpperCase() + t.slug.slice(1)}</label>`).join("")}</fieldset><button type="button" data-reset>重置筛选</button><p class="directory-status" role="status" aria-live="polite"></p></section><section class="directory-results" hidden aria-label="筛选结果"></section><noscript><p>搜索与筛选需要启用 JavaScript，仍可通过下方分页与模型专题浏览全部站点。</p></noscript>`;
+  return `<section class="directory-controls" id="directory-controls" data-topic="${topic}" hidden aria-label="站点搜索与筛选"><label class="search-field">搜索站点<input type="search" name="q" placeholder="站点名称、域名或模型" autocomplete="off"></label><label>排序<select name="sort"><option value="rank">综合（收录顺序）</option><option value="uptime">稳定性：在线率优先</option><option value="latency">速度：延迟从低到高</option><option value="models">模型数量：从多到少</option></select></label><label>显示方式<select name="view"><option value="cards">卡片</option><option value="table">简约表格</option></select></label><div class="policy-filters"><label><input type="checkbox" name="refund"> 支持退款</label><label><input type="checkbox" name="invoice"> 支持发票</label></div><fieldset><legend>模型（多选满足任意一项）</legend>${MODEL_TOPICS.map(t => `<label><input type="checkbox" name="model" value="${t.slug}"> ${t.slug === "gpt" ? "GPT" : t.slug === "qwen" ? "Qwen" : t.slug[0].toUpperCase() + t.slug.slice(1)}</label>`).join("")}</fieldset><button type="button" data-reset>重置筛选</button><p class="directory-status" role="status" aria-live="polite"></p></section><section class="directory-results" hidden aria-label="筛选结果"></section><noscript><p>搜索与筛选需要启用 JavaScript，仍可通过下方分页与模型专题浏览全部站点。</p></noscript>`;
 }
 
 function renderPagination(page, totalPages) {
@@ -392,7 +387,7 @@ function renderRankingPage({ page, totalPages, pageSites, allSites, updatedDate 
   const last = pageSites.at(-1)?.rank || 0;
   const canonical = pageUrl(page);
   const title = page === 1
-    ? `AI 中转站评测与横评｜${allSites.length} 家在线率、延迟与模型覆盖对比（${updatedDate.slice(0, 7).replace("-", ".")}）`
+    ? `AI 中转站评测｜${allSites.length} 家在线率、延迟与模型对比（${updatedDate.slice(0, 7).replace("-", ".")}）`
     : `${SITE_NAME}第 ${page} 页｜评测排名 ${first} 至 ${last} 的在线率与延迟`;
   const description = page === 1
     ? `AI 中转站评测：按在线率、平均延迟、模型覆盖、用户评分与退款发票政策横向对比 ${allSites.length} 家站点，公开数据口径与缺失值处理，附倍率换算公式和接入前检查清单。`
@@ -402,16 +397,36 @@ function renderRankingPage({ page, totalPages, pageSites, allSites, updatedDate 
   const ranking = page === 1
     ? `<section class="review-ranking" id="ranking" aria-label="API 中转站详细评测">${renderRankingSidebar(pageSites)}<div class="review-feed">${pageSites.map((site) => renderReviewCard(site, updatedDate)).join("")}${renderPagination(page, totalPages)}</div>${renderFilterSidebar()}</section>`
     : `<section class="section ranking-section" id="ranking" aria-labelledby="ranking-title"><div class="ranking-head"><div><p>API DIRECTORY</p><h2 id="ranking-title">推荐序 ${first}–${last}</h2><span>继续浏览已收录的 API 中转服务。</span></div><div class="ranking-note"><i></i><span>第 ${page}/${totalPages} 页 · 共 ${allSites.length} 家</span></div></div><div class="station-grid">${pageSites.map(renderCard).join("")}</div>${renderPagination(page, totalPages)}</section>`;
-  const pageClosing = page === 1 ? renderPricingGuide() + renderMethodology() + renderGuide() + renderFaq() : "";
+  const pageClosing = page === 1 ? renderSharedChecklist() + renderPricingGuide() + renderMethodology() + renderGuide() + renderFaq() : "";
   return `<!doctype html><html lang="zh-CN">${head({ title, description, canonical, prev: page > 1 ? pageUrl(page - 1) : "", next: page < totalPages ? pageUrl(page + 1) : "", graph })}<body class="ranking-page">${header("ranking")}${transitNav()}<main id="main-content"><div class="page-gutter">${pageOpening}${ranking}${pageClosing}</div></main>${footer(updatedDate)}</body></html>`;
 }
 
 function renderTopicPage({ topic, matches, updatedDate }) {
   const canonical = `${ORIGIN}/topics/${topic.slug}/`;
-  const title = `${topic.label}评测｜${matches.length} 家站点的在线率、延迟与模型覆盖对比`;
+  const shown = matches.slice(0, TOPIC_STATIC_LIMIT);
+  const title = `${topic.label}评测｜${matches.length} 家在线率与延迟对比`;
   const description = `${topic.label}评测与横评：${topic.intro} 本页对比 ${matches.length} 家相关站点的在线率、平均延迟、模型数量、用户评分、退款与发票政策，并说明协议核对、真实任务测试、倍率换算和小额充值方法。`;
-  const graph = baseGraph({ canonical, title, description, updatedDate, sites: matches, breadcrumb: [{ name: SITE_NAME, url: `${ORIGIN}/` }, { name: topic.label, url: canonical }] });
-  return `<!doctype html><html lang="zh-CN">${head({ title, description, canonical, graph })}<body>${header(topic.slug)}<main id="main-content"><div class="page-gutter"><nav class="breadcrumbs" aria-label="面包屑"><a href="/">${SITE_NAME}</a><span>/</span><span aria-current="page">${topic.label}</span></nav><section class="topic-hero"><p>MODEL API DIRECTORY</p><h1>${topic.label}推荐</h1><p>${escapeHtml(topic.intro)}</p><div><strong>${matches.length}</strong><span>家相关站点</span></div></section><section class="topic-advice"><h2>${topic.label}怎么选？</h2><p>先确认具体模型版本、接口协议和必需功能，再用同一组真实任务测试高峰期成功率、首字延迟、完整输出和账单。排名只用于建立候选集，充值前仍需独立核验。</p></section><section class="section ranking-section"><div class="ranking-head"><div><p>RELATED API STATIONS</p><h2>${topic.label}相关站点</h2><span>以下站点因名称、简介或模型标签与该专题匹配。</span></div></div><div class="station-grid">${matches.map(renderCard).join("")}</div></section>${renderFaq()}</div></main>${footer(updatedDate)}</body></html>`;
+  const graph = baseGraph({ canonical, title, description, updatedDate, sites: shown, breadcrumb: [{ name: SITE_NAME, url: `${ORIGIN}/` }, { name: topic.label, url: canonical }] });
+  const itemList = graph.find((node) => node["@type"] === "ItemList");
+  if (itemList) itemList.numberOfItems = matches.length;
+  const shownNote = matches.length > shown.length
+    ? `默认展示前 ${shown.length} 家（共 ${matches.length} 家相关站点），可使用上方搜索与筛选工具查看全部。`
+    : "以下站点因名称、简介或模型标签与该专题匹配。";
+  return `<!doctype html><html lang="zh-CN">${head({ title, description, canonical, graph })}<body>${header(topic.slug)}<main id="main-content"><div class="page-gutter"><nav class="breadcrumbs" aria-label="面包屑"><a href="/">${SITE_NAME}</a><span>/</span><span aria-current="page">${topic.label}</span></nav><section class="topic-hero"><p>MODEL API DIRECTORY</p><h1>${topic.label}推荐</h1><p>${escapeHtml(topic.intro)}</p><div><strong>${matches.length}</strong><span>家相关站点</span></div></section><section class="topic-advice"><h2>${topic.label}怎么选？</h2><p>先确认具体模型版本、接口协议和必需功能，再用同一组真实任务测试高峰期成功率、首字延迟、完整输出和账单。排名只用于建立候选集，充值前仍需独立核验。</p></section><section class="section ranking-section"><div class="ranking-head"><div><p>RELATED API STATIONS</p><h2>${topic.label}相关站点</h2><span>${shownNote}</span></div></div><div class="station-grid">${shown.map(renderCard).join("")}</div></section>${renderFaq()}</div></main>${footer(updatedDate)}</body></html>`;
+}
+
+function renderLlmsTxt({ sites, totalPages, updatedDate }) {
+  return `# ${SITE_NAME}（apizhongzhuan.github.io）
+
+> 按在线率、平均延迟、模型覆盖、用户评分与退款发票政策横向整理 ${sites.length} 家 AI API 中转站（数据日期：${updatedDate}）。
+
+## 核心页面
+- [首页：Top 10 深度字段评测与倍率换算说明](${ORIGIN}/)
+- [完整榜单分页：第 2 页至第 ${totalPages} 页](${ORIGIN}/page/2/)
+
+## 按模型专题
+${TOPICS.map((topic) => `- [${topic.label}评测](${ORIGIN}/topics/${topic.slug}/): ${topic.intro}`).join("\n")}
+`;
 }
 
 function minifyCss(css) {
@@ -456,6 +471,7 @@ async function build() {
     await atomicWrite(path.join(TOPIC_ROOT, topic.slug, "index.html"), renderTopicPage({ topic, matches, updatedDate }).replace('<section class="section ranking-section"', `${renderControls(topic.slug)}<section class="section ranking-section"`));
   }
   const urls = [...Array.from({ length: totalPages }, (_, index) => pageUrl(index + 1)), ...TOPICS.map((topic) => `${ORIGIN}/topics/${topic.slug}/`)];
+  await atomicWrite(path.join(ROOT, "llms.txt"), renderLlmsTxt({ sites, totalPages, updatedDate }));
   await atomicWrite(path.join(ROOT, "sitemap.xml"), sitemap(urls, updatedDate));
   process.stdout.write(`已生成 ${sites.length} 家站点、${totalPages} 个榜单分页、${TOPICS.length} 个专题页；数据日期 ${updatedDate}\n`);
 }

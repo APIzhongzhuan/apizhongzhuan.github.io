@@ -9,7 +9,7 @@ const data = JSON.parse(await readFile(path.join(root, "data.json"), "utf8"));
 const totalSites = Math.min(360, data.sites.length);
 const totalPages = 1 + Math.ceil(Math.max(0, totalSites - 10) / 40);
 const origin = "https://apizhongzhuan.github.io";
-const topics = ["gpt", "claude", "codex", "gemini", "deepseek", "qwen", "kimi"];
+const topics = ["gpt", "claude", "codex", "gemini", "deepseek", "qwen", "kimi", "invoice", "refund", "high-uptime"];
 
 async function htmlFor(page) {
   return readFile(page === 1 ? path.join(root, "index.html") : path.join(root, "page", String(page), "index.html"), "utf8");
@@ -23,7 +23,7 @@ function jsonLd(html) {
 
 test("homepage title and primary heading target AI transit review intent", async () => {
   const html = await htmlFor(1);
-  assert.match(html, /<title>AI 中转站评测与横评｜\d+ 家在线率、延迟与模型覆盖对比（\d{4}\.\d{2}）<\/title>/);
+  assert.match(html, /<title>AI 中转站评测｜\d+ 家在线率、延迟与模型对比（\d{4}\.\d{2}）<\/title>/);
   assert.equal((html.match(/<h1(?:\s|>)/g) || []).length, 1);
   assert.ok(html.includes("<h1>AI 中转站评测</h1>"));
 });
@@ -152,6 +152,7 @@ test("topic pages, sitemap, robots and assets exist", async () => {
   assert.equal(locs.length, totalPages + topics.length);
   assert.equal(new Set(locs).size, locs.length);
   assert.ok((await readFile(path.join(root, "robots.txt"), "utf8")).includes(`${origin}/sitemap.xml`));
+  await access(path.join(root, "llms.txt"));
   assert.ok((await stat(path.join(root, "assets", "styles.min.css"))).size > 1000);
   assert.ok((await stat(path.join(root, "assets", "og-image.png"))).size > 1000);
 });
