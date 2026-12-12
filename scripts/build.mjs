@@ -209,6 +209,7 @@ function jsonLd(value) { return JSON.stringify(value).replaceAll("</", "<\\/"); 
 function head({ title, description, canonical, type = "website", prev = "", next = "", graph = [] }) {
   return `<head>
   <meta charset="utf-8">
+  ${canonical === pageUrl(1) ? '<meta name="msvalidate.01" content="3F3A2BFC1FA1ACE91A81E2952DF2CA97" />' : ""}
   <meta http-equiv="content-language" content="zh-CN">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)}</title>
