@@ -1,0 +1,134 @@
+name: Build and deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "13 1,5,9,13 * * *" # 09:13, 13:13, 17:13, 21:13 Asia/Shanghai
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  INDEXNOW_KEY: db7ede0c23a6444c9fc69cb4edebfef9
+
+concurrency:
+  # A dispatch on another ref must not displace a pending main run.
+  group: github-pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.checkout.outputs.commit }}
+      indexnow_payload: ${{ steps.indexnow.outputs.payload }}
+    steps:
+      - name: Check out latest main (a queued push may already be old)
+        id: checkout
+        uses: actions/checkout@v6
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Reject tracked private inputs before syncing
+        run: node scripts/pages.mjs
+
+      - name: Install test dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Sync upstream and build on every trigger
+        env:
+          EXPORT_DATA_API_KEY: ${{ secrets.EXPORT_DATA_API_KEY }}
+        run: npm run sync
+
+      - name: Test generated pages and enforce the public file list
+        run: npm test
+
+      - name: Prepare IndexNow submission for changed public data
+        id: indexnow
+        run: |
+          # Compare published output, not a snapshot committed to the repository.
+          changed=false
+          for file in assets/directory.json sitemap.xml; do
+            if ! curl -fsS --max-time 15 --retry 2 "https://apizhongzhuan.github.io/$file?check=$GITHUB_RUN_ID" -o "$RUNNER_TEMP/live"; then
+              echo "::warning::Could not compare $file; skipping IndexNow"
+              exit 0
+            fi
+            cmp -s "_site/$file" "$RUNNER_TEMP/live" || changed=true
+          done
+          if [[ "$changed" != true ]]; then exit 0; fi
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          host = 'apizhongzhuan.github.io'
+          origin = f'https://{host}/'
+          key = os.environ['INDEXNOW_KEY']
+          site = Path('_site')
+          if (site / f'{key}.txt').read_text(encoding='utf-8').strip() != key:
+              raise ValueError('Invalid IndexNow key file')
+          urls = [loc.text for loc in ElementTree.parse(site / 'sitemap.xml').findall('{*}url/{*}loc')]
+          if not urls or not all(url and url.startswith(origin) for url in urls):
+              raise ValueError('Expected canonical site URLs in sitemap.xml')
+          print('payload=' + json.dumps(dict(host=host, key=key, keyLocation=f'{origin}{key}.txt', urlList=urls)))
+          PY
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Refuse a superseded artifact, including on a deploy retry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.build.outputs.commit }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$current" != "$EXPECTED" ]]; then
+            echo "::error::main moved from $EXPECTED to $current; run the workflow again on main."
+            exit 1
+          fi
+
+      - name: Deploy tested Pages artifact
+        id: deployment
+        uses: actions/deploy-pages@v5
+
+  notify-indexnow:
+    needs: [build, deploy]
+    if: needs.build.outputs.indexnow_payload != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Submit published URLs to IndexNow
+        env:
+          PAYLOAD: ${{ needs.build.outputs.indexnow_payload }}
+        run: |
+          status=$(curl --silent --show-error --retry 2 --max-time 30 \
+            --output response.txt --write-out '%{http_code}' \
+            --header 'Content-Type: application/json; charset=utf-8' \
+            --data-binary "$PAYLOAD" https://api.indexnow.org/IndexNow)
+          case "$status" in
+            200|202) echo "IndexNow accepted the submission (HTTP $status)." ;;
+            *) echo "::error::IndexNow returned HTTP $status"; exit 1 ;;
+          esac

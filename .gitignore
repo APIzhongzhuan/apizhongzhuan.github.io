@@ -1,0 +1,13 @@
+_site/
+.DS_Store
+node_modules/
+
+# Private build inputs and temporary files (never publish or track)
+data.json
+data.json.tmp
+snapshot.json
+snapshot.json.tmp
+snapshot.tmp
+.env
+.env.*
+*.json.tmp
