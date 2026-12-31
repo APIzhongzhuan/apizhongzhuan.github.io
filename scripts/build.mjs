@@ -395,10 +395,12 @@ async function build() {
     const matches = sites.filter((site) => topicMatches(site, topic));
     await atomicWrite(path.join(TOPIC_ROOT, topic.slug, "index.html"), renderTopicPage({ topic, matches, updatedDate }).replace('<section class="section ranking-section"', `${renderControls(topic.slug)}<section class="section ranking-section"`));
   }
-  const urls = [...Array.from({ length: totalPages }, (_, index) => pageUrl(index + 1)), ...TOPICS.map((topic) => `${ORIGIN}/topics/${topic.slug}/`)];
+  const sitemapUrls = [pageUrl(1), ...TOPICS.map((topic) => `${ORIGIN}/topics/${topic.slug}/`)];
   await atomicWrite(path.join(ROOT, "llms.txt"), renderLlmsTxt({ sites, totalPages, updatedDate }));
-  await atomicWrite(path.join(ROOT, "sitemap.xml"), sitemap(urls, updatedDate));
-  verifyPages(ROOT, urls.map(url => url.slice(ORIGIN.length + 1) + "index.html"));
+  await atomicWrite(path.join(ROOT, "sitemap.xml"), sitemap(sitemapUrls, updatedDate));
+  const pages = sitemapUrls.map(url => url.slice(ORIGIN.length + 1) + "index.html");
+  for (let page = 2; page <= totalPages; page += 1) pages.push(`page/${page}/index.html`);
+  verifyPages(ROOT, pages);
   process.stdout.write(`已生成 ${sites.length} 家站点、${totalPages} 个榜单分页、${TOPICS.length} 个专题页；数据日期 ${updatedDate}\n`);
 }
 

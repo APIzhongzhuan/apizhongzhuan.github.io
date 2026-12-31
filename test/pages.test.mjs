@@ -47,5 +47,8 @@ test("reject private, renamed, linked and unexpected files before Pages upload",
 
 test("validate the complete Pages tree after building", () => {
   const urls = fs.readFileSync(path.join(output, "sitemap.xml"), "utf8").matchAll(/<loc>([^<]+)<\/loc>/g);
-  verifyPages(output, Array.from(urls, ([, url]) => new URL(url).pathname.slice(1) + "index.html"));
+  const pages = Array.from(urls, ([, url]) => new URL(url).pathname.slice(1) + "index.html");
+  const extraPages = Math.ceil(Math.max(0, index.length - 10) / 40);
+  for (let i = 0; i < extraPages; i++) pages.push(`page/${i + 2}/index.html`);
+  verifyPages(output, pages);
 });

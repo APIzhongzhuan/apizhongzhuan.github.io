@@ -152,8 +152,7 @@ test("topic pages, sitemap, robots and assets exist", async () => {
   }
   const sitemap = await readFile(path.join(root, "sitemap.xml"), "utf8");
   const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  assert.equal(locs.length, totalPages + topics.length);
-  assert.equal(new Set(locs).size, locs.length);
+  assert.deepEqual(locs, [`${origin}/`, ...topics.map(topic => `${origin}/topics/${topic}/`)]);
   assert.ok((await readFile(path.join(root, "robots.txt"), "utf8")).includes(`${origin}/sitemap.xml`));
   await access(path.join(root, "llms.txt"));
   assert.ok((await stat(path.join(root, "assets", "styles.min.css"))).size > 1000);
